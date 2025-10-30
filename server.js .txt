@@ -1,0 +1,40 @@
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: "*" } });
+
+let waitingUser = null;
+
+io.on("connection", (socket) => {
+  console.log("New user:", socket.id);
+
+  socket.on("findPartner", () => {
+    if (waitingUser && waitingUser !== socket.id) {
+      const partnerId = waitingUser;
+      waitingUser = null;
+      socket.partnerId = partnerId;
+      io.to(partnerId).emit("match", socket.id);
+      io.to(socket.id).emit("match", partnerId);
+    } else {
+      waitingUser = socket.id;
+    }
+  });
+
+  socket.on("offer", (data) => io.to(data.to).emit("offer", { from: socket.id, offer: data.offer }));
+  socket.on("answer", (data) => io.to(data.to).emit("answer", { from: socket.id, answer: data.answer }));
+  socket.on("candidate", (data) => io.to(data.to).emit("candidate", { from: socket.id, candidate: data.candidate }));
+
+  socket.on("skip", () => {
+    if (socket.partnerId) io.to(socket.partnerId).emit("skip");
+    waitingUser = socket.id;
+  });
+
+  socket.on("disconnect", () => {
+    if (waitingUser === socket.id) waitingUser = null;
+    if (socket.partnerId) io.to(socket.partnerId).emit("skip");
+  });
+});
+
+server.listen(3000, () => console.log("Server running on port 3000"));
